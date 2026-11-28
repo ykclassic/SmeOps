@@ -1,6 +1,5 @@
-import asyncio
 import logging
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
@@ -16,54 +15,25 @@ from app.core.config import get_settings
 from app.core.logging import configure_http_client_logging
 from app.db.session import engine
 from app.services.telegram_webhook import reconcile_platform_webhook_on_startup
-from app.worker import run_embedded_worker
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level)
 configure_http_client_logging()
 logger = logging.getLogger(__name__)
 
-WORKER_SHUTDOWN_TIMEOUT_SECONDS = 20
-
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    stop_event = asyncio.Event()
-    worker_task: asyncio.Task[None] | None = None
-
-    # Tests deliberately run without a competing background consumer. Staging and
-    # production run one worker inside the API process to avoid a paid Render worker.
+    # API startup owns webhook reconciliation, but background job consumption is
+    # deliberately managed by a separate worker process. This keeps API liveness
+    # independent of the worker lifecycle and avoids coupling the worker to
+    # Render Free web-service spin-down.
     if settings.app_env in {"staging", "production"}:
         await reconcile_platform_webhook_on_startup()
-        worker_task = asyncio.create_task(
-            run_embedded_worker(stop_event),
-            name="smeops-embedded-worker",
-        )
-        logger.info("Embedded background worker scheduled")
 
     try:
         yield
     finally:
-        if worker_task is not None:
-            stop_event.set()
-            try:
-                await asyncio.wait_for(
-                    asyncio.shield(worker_task),
-                    timeout=WORKER_SHUTDOWN_TIMEOUT_SECONDS,
-                )
-            except TimeoutError:
-                logger.warning(
-                    "Embedded worker did not stop before shutdown deadline; cancelling"
-                )
-                worker_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await worker_task
-            except asyncio.CancelledError:
-                worker_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await worker_task
-            except Exception:
-                logger.exception("Embedded worker exited with an error")
         await engine.dispose()
 
 
