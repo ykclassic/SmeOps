@@ -85,9 +85,14 @@ jobs:
           if url.database != expected_name:
               raise SystemExit("DATABASE_URL does not identify the expected staging database.")
           if not url.host or url.host in {"localhost", "127.0.0.1", "::1"}:
-              raise SystemExit("DATABASE_URL must use the Render external PostgreSQL hostname.")
-          if url.drivername not in {"postgres", "postgresql", "postgresql+asyncpg"}:
-              raise SystemExit("DATABASE_URL must use a PostgreSQL connection URL.")
+              raise SystemExit("DATABASE_URL must use a managed external PostgreSQL hostname.")
+          if url.drivername not in {
+              "postgres",
+              "postgresql",
+              "postgresql+asyncpg",
+              "postgresql+psycopg",
+          }:
+              raise SystemExit("DATABASE_URL must use a supported PostgreSQL connection URL.")
 
           print("Database target preflight passed; credentials were not displayed.")
           PY

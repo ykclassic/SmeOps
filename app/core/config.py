@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     app_name: str = "SmeOps API"
     public_api_base_url: str | None = None
     app_secret_key: SecretStr = SecretStr(LOCAL_SECRET)
-    database_url: str = "postgresql+asyncpg://smeops:smeops@localhost:5432/smeops"
+    database_url: str = "postgresql+psycopg://smeops:smeops@localhost:5432/smeops"
     log_level: str = "INFO"
     jwt_issuer: str = "smeops-api"
     access_token_ttl_minutes: int = Field(default=30, ge=5, le=120)
@@ -55,10 +55,17 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def normalize_database_url(cls, value: str) -> str:
+        """Use Psycopg 3's async SQLAlchemy dialect for PostgreSQL URLs.
+
+        Psycopg delegates connection handling to libpq, preserving supported
+        libpq options such as sslmode and channel_binding=require.
+        """
         if value.startswith("postgres://"):
-            return value.replace("postgres://", "postgresql+asyncpg://", 1)
+            return value.replace("postgres://", "postgresql+psycopg://", 1)
         if value.startswith("postgresql://"):
-            return value.replace("postgresql://", "postgresql+asyncpg://", 1)
+            return value.replace("postgresql://", "postgresql+psycopg://", 1)
+        if value.startswith("postgresql+asyncpg://"):
+            return value.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
         return value
 
     @field_validator("app_secret_key")
