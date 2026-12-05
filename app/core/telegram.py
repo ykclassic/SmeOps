@@ -1,5 +1,5 @@
-import hashlib
 import base64
+import hashlib
 import hmac
 
 from cryptography.fernet import Fernet, InvalidToken
