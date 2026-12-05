@@ -15,7 +15,10 @@ from app.api.whatsapp import router as whatsapp_router
 from app.core.config import get_settings
 from app.core.logging import configure_http_client_logging
 from app.db.session import engine
-from app.services.telegram_webhook import reconcile_platform_webhook_on_startup
+from app.services.telegram_webhook import (
+    provision_platform_bot_from_environment,
+    reconcile_platform_webhook_on_startup,
+)
 from app.worker import run_embedded_worker
 
 settings = get_settings()
@@ -34,6 +37,7 @@ async def lifespan(_: FastAPI):
     # Tests deliberately run without a competing background consumer. Staging and
     # production run one worker inside the API process to avoid a paid Render worker.
     if settings.app_env in {"staging", "production"}:
+        await provision_platform_bot_from_environment()
         await reconcile_platform_webhook_on_startup()
         worker_task = asyncio.create_task(
             run_embedded_worker(stop_event),
