@@ -6,12 +6,11 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import get_settings
 from app.db.base import Base
-from app.db.url import normalize_asyncpg_url
 from app.models import Tenant, User  # noqa: F401
 
 config = context.config
 settings = get_settings()
-database_url = normalize_asyncpg_url(settings.database_url)
+database_url = settings.database_url
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -21,7 +20,7 @@ target_metadata = Base.metadata
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=database_url.render_as_string(hide_password=False),
+        url=database_url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
