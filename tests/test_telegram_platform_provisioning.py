@@ -41,20 +41,38 @@ class SessionContext:
         return False
 
 
+def _configured_settings(token):
+    return SimpleNamespace(
+        telegram_platform_bot_token=SimpleNamespace(
+            get_secret_value=lambda: token
+        )
+    )
+
+
+def _async_value(value):
+    async def _return(*_args, **_kwargs):
+        return value
+
+    return _return
+
+
 @pytest.mark.asyncio
 async def test_provisions_approved_platform_bot_and_encrypts_token(monkeypatch):
     session = Session()
     token = "123456:private-test-token"
     identity = SimpleNamespace(bot_id="9016622451", username="smeops_bot")
+
+    monkeypatch.setattr(
+        telegram_webhook, "get_settings", lambda: _configured_settings(token)
+    )
+    monkeypatch.setattr(
+        telegram_webhook, "get_bot_identity", _async_value(identity)
+    )
     monkeypatch.setattr(
         telegram_webhook,
-        "get_settings",
-        lambda: SimpleNamespace(telegram_platform_bot_token=SimpleNamespace(
-            get_secret_value=lambda: token
-        )),
+        "encrypt_telegram_secret",
+        lambda value: f"encrypted:{value}",
     )
-    monkeypatch.setattr(telegram_webhook, "get_bot_identity", _async_value(identity))
-    monkeypatch.setattr(telegram_webhook, "encrypt_telegram_secret", lambda value: f"encrypted:{value}")
     monkeypatch.setattr(
         telegram_webhook,
         "platform_webhook_secret",
@@ -66,9 +84,7 @@ async def test_provisions_approved_platform_bot_and_encrypts_token(monkeypatch):
         lambda value: f"hash:{value}",
     )
     monkeypatch.setattr(
-        telegram_webhook,
-        "AsyncSessionFactory",
-        lambda: SessionContext(session),
+        telegram_webhook, "AsyncSessionFactory", lambda: SessionContext(session)
     )
 
     assert await telegram_webhook.provision_platform_bot_from_environment() is True
@@ -96,21 +112,26 @@ async def test_updates_existing_approved_platform_bot_idempotently(monkeypatch):
     )
     session = Session(existing=existing)
     identity = SimpleNamespace(bot_id="9016622451", username="smeops_bot")
+
     monkeypatch.setattr(
         telegram_webhook,
         "get_settings",
-        lambda: SimpleNamespace(telegram_platform_bot_token=SimpleNamespace(
-            get_secret_value=lambda: "123456:private-test-token"
-        )),
+        lambda: _configured_settings("123456:private-test-token"),
     )
-    monkeypatch.setattr(telegram_webhook, "get_bot_identity", _async_value(identity))
-    monkeypatch.setattr(telegram_webhook, "encrypt_telegram_secret", lambda value: "new_ciphertext")
-    monkeypatch.setattr(telegram_webhook, "platform_webhook_secret", lambda bot_id: "webhook")
-    monkeypatch.setattr(telegram_webhook, "hash_telegram_webhook_secret", lambda value: "new_hash")
     monkeypatch.setattr(
-        telegram_webhook,
-        "AsyncSessionFactory",
-        lambda: SessionContext(session),
+        telegram_webhook, "get_bot_identity", _async_value(identity)
+    )
+    monkeypatch.setattr(
+        telegram_webhook, "encrypt_telegram_secret", lambda value: "new_ciphertext"
+    )
+    monkeypatch.setattr(
+        telegram_webhook, "platform_webhook_secret", lambda bot_id: "webhook"
+    )
+    monkeypatch.setattr(
+        telegram_webhook, "hash_telegram_webhook_secret", lambda value: "new_hash"
+    )
+    monkeypatch.setattr(
+        telegram_webhook, "AsyncSessionFactory", lambda: SessionContext(session)
     )
 
     assert await telegram_webhook.provision_platform_bot_from_environment() is True
@@ -127,18 +148,17 @@ async def test_updates_existing_approved_platform_bot_idempotently(monkeypatch):
 async def test_rejects_unexpected_bot_identity_without_database_write(monkeypatch):
     session = Session()
     identity = SimpleNamespace(bot_id="123", username="not_smeops")
+
     monkeypatch.setattr(
         telegram_webhook,
         "get_settings",
-        lambda: SimpleNamespace(telegram_platform_bot_token=SimpleNamespace(
-            get_secret_value=lambda: "123456:private-test-token"
-        )),
+        lambda: _configured_settings("123456:private-test-token"),
     )
-    monkeypatch.setattr(telegram_webhook, "get_bot_identity", _async_value(identity))
     monkeypatch.setattr(
-        telegram_webhook,
-        "AsyncSessionFactory",
-        lambda: SessionContext(session),
+        telegram_webhook, "get_bot_identity", _async_value(identity)
+    )
+    monkeypatch.setattr(
+        telegram_webhook, "AsyncSessionFactory", lambda: SessionContext(session)
     )
 
     assert await telegram_webhook.provision_platform_bot_from_environment() is False
@@ -155,10 +175,3 @@ async def test_skips_provisioning_when_no_token_is_configured(monkeypatch):
     )
 
     assert await telegram_webhook.provision_platform_bot_from_environment() is False
-
-
-def _async_value(value):
-    async def _return(*_args, **_kwargs):
-        return value
-
-    return _return
