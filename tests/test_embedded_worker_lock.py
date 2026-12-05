@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import text
 
 from app.db.session import engine
-from app.worker import WORKER_ADVISORY_LOCK_KEY, run_embedded_worker
+from app.worker import WORKER_ADVISORY_LOCK_KEY, _wait_or_stop, run_embedded_worker
 
 
 async def _worker_lock_backend_pid() -> int | None:
@@ -139,8 +139,6 @@ async def test_only_one_embedded_worker_holds_the_postgres_lock(monkeypatch):
     first_started = asyncio.Event()
     second_waiting_for_lock = asyncio.Event()
     worker_calls = []
-
-    from app.worker import _wait_or_stop
 
     async def observe_second_worker_wait(stop_event, timeout):
         if stop_event is second_stop:
