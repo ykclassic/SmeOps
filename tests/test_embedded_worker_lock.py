@@ -137,7 +137,15 @@ async def test_only_one_embedded_worker_holds_the_postgres_lock(monkeypatch):
     first_stop = asyncio.Event()
     second_stop = asyncio.Event()
     first_started = asyncio.Event()
+    second_waiting_for_lock = asyncio.Event()
     worker_calls = []
+
+    from app.worker import _wait_or_stop
+
+    async def observe_second_worker_wait(stop_event, timeout):
+        if stop_event is second_stop:
+            second_waiting_for_lock.set()
+        await _wait_or_stop(stop_event, timeout)
 
     async def fake_run_forever(*, worker_id, handlers, stop_event):
         worker_calls.append(worker_id)
@@ -145,13 +153,14 @@ async def test_only_one_embedded_worker_holds_the_postgres_lock(monkeypatch):
         await stop_event.wait()
 
     monkeypatch.setattr("app.worker.run_forever", fake_run_forever)
+    monkeypatch.setattr("app.worker._wait_or_stop", observe_second_worker_wait)
     monkeypatch.setattr("app.worker.WORKER_LOCK_RETRY_SECONDS", 0.01)
 
     first = asyncio.create_task(run_embedded_worker(first_stop))
     await asyncio.wait_for(first_started.wait(), timeout=5)
 
     second = asyncio.create_task(run_embedded_worker(second_stop))
-    await asyncio.sleep(0.05)
+    await asyncio.wait_for(second_waiting_for_lock.wait(), timeout=5)
 
     assert len(worker_calls) == 1
     assert await _try_acquire_lock_from_another_session() is False
