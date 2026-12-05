@@ -109,10 +109,19 @@ async def test_worker_reacquires_lock_after_lock_connection_is_terminated(monkey
     monkeypatch.setattr("app.worker.WORKER_LOCK_RETRY_SECONDS", 0.01)
 
     worker_task = asyncio.create_task(run_embedded_worker(stop_event))
+    first_lock_pid = await _wait_for_worker_lock_backend()
+    async with engine.connect() as observer:
+        terminated = await observer.scalar(
+            text("SELECT pg_terminate_backend(:pid)"),
+            {"pid": first_lock_pid},
+        )
+        await observer.commit()
+
+    assert terminated is True
     await asyncio.wait_for(first_worker_cancelled.wait(), timeout=5)
 
-    # The first lock session was killed by the health check after PostgreSQL
-    # terminated its backend. The worker must reconnect and acquire a new lock.
+    # The first lock session was killed by PostgreSQL. The worker must reconnect
+    # and acquire a new session-level lock before resuming the consumer.
     await asyncio.wait_for(second_worker_started.wait(), timeout=5)
     assert run_count == 2
     assert await _try_acquire_lock_from_another_session() is False
