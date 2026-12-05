@@ -2,6 +2,7 @@ import asyncio
 import logging
 import signal
 import socket
+from contextlib import suppress
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -25,6 +26,7 @@ logger = logging.getLogger(__name__)
 # released if the database connection or process disappears.
 WORKER_ADVISORY_LOCK_KEY = 73_120_261_106
 WORKER_LOCK_RETRY_SECONDS = 5.0
+WORKER_LOCK_HEALTHCHECK_SECONDS = 30.0
 
 HANDLERS = {
     "whatsapp.accept_inbound": accept_inbound_whatsapp_job,
@@ -45,6 +47,42 @@ async def _wait_or_stop(stop_event: asyncio.Event, timeout: float) -> None:
         pass
 
 
+async def _run_while_lock_connection_is_healthy(
+    *,
+    lock_connection,
+    worker_id: str,
+    stop_event: asyncio.Event,
+) -> None:
+    """Run the consumer only while periodic queries prove its lock session is alive."""
+    worker_task = asyncio.create_task(
+        run_forever(
+            worker_id=worker_id,
+            handlers=HANDLERS,
+            stop_event=stop_event,
+        ),
+        name=f"{worker_id}-consumer",
+    )
+    try:
+        while not worker_task.done():
+            try:
+                await asyncio.wait_for(
+                    asyncio.shield(worker_task),
+                    timeout=WORKER_LOCK_HEALTHCHECK_SECONDS,
+                )
+            except TimeoutError:
+                # A session-level advisory lock survives commits. Commit the
+                # health-check transaction too, so this connection never sits
+                # idle in a transaction between checks.
+                await lock_connection.execute(text("SELECT 1"))
+                await lock_connection.commit()
+        await worker_task
+    except BaseException:
+        worker_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker_task
+        raise
+
+
 async def run_embedded_worker(stop_event: asyncio.Event) -> None:
     """Run the durable job consumer while holding the singleton PostgreSQL lock."""
     worker_id = f"smeops-api-{socket.gethostname()[:32]}-{uuid4().hex[:12]}"
@@ -56,6 +94,10 @@ async def run_embedded_worker(stop_event: asyncio.Event) -> None:
                     text("SELECT pg_try_advisory_lock(:lock_key)"),
                     {"lock_key": WORKER_ADVISORY_LOCK_KEY},
                 )
+                # End the implicit transaction immediately. PostgreSQL session
+                # advisory locks are independent of transaction boundaries.
+                await lock_connection.commit()
+
                 if not acquired:
                     logger.warning(
                         "Another SmeOps worker holds the singleton lock; retrying"
@@ -65,18 +107,27 @@ async def run_embedded_worker(stop_event: asyncio.Event) -> None:
 
                 logger.info("Embedded worker acquired singleton lock")
                 try:
-                    await run_forever(
+                    await _run_while_lock_connection_is_healthy(
+                        lock_connection=lock_connection,
                         worker_id=worker_id,
-                        handlers=HANDLERS,
                         stop_event=stop_event,
                     )
                 finally:
                     try:
-                        await lock_connection.execute(
+                        released = await lock_connection.scalar(
                             text("SELECT pg_advisory_unlock(:lock_key)"),
                             {"lock_key": WORKER_ADVISORY_LOCK_KEY},
                         )
-                        logger.info("Embedded worker released singleton lock")
+                        # End the unlock query's transaction while the session
+                        # remains usable. If the connection died, PostgreSQL has
+                        # already released its session-level advisory lock.
+                        await lock_connection.commit()
+                        if released:
+                            logger.info("Embedded worker released singleton lock")
+                        else:
+                            logger.warning(
+                                "Embedded worker session no longer owned singleton lock"
+                            )
                     except Exception:
                         # A broken database connection releases its session lock.
                         logger.warning(
