@@ -1,7 +1,10 @@
+import base64
 import hashlib
 import hmac
 
 from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from app.core.config import get_settings
 
@@ -19,13 +22,23 @@ def verify_telegram_webhook_secret(secret: str, expected_hash: str) -> bool:
 
 
 def _fernet() -> Fernet:
-    key = get_settings().whatsapp_token_encryption_key
-    if key is None:
-        raise RuntimeError("Channel token encryption is not configured")
+    settings = get_settings()
+    key = settings.whatsapp_token_encryption_key
+    if key is not None:
+        raw_key = key.get_secret_value().encode()
+    else:
+        # Stable, domain-separated fallback for staging without another secret.
+        derived = HKDF(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=None,
+            info=b"smeops:telegram:token-encryption:v1",
+        ).derive(settings.app_secret_key.get_secret_value().encode())
+        raw_key = base64.urlsafe_b64encode(derived)
     try:
-        return Fernet(key.get_secret_value().encode())
+        return Fernet(raw_key)
     except (ValueError, TypeError) as exc:
-        raise RuntimeError("Channel token encryption key is invalid") from exc
+        raise RuntimeError("Telegram token encryption key is invalid") from exc
 
 
 def encrypt_telegram_secret(value: str) -> str:

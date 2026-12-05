@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     whatsapp_verify_token: SecretStr | None = None
     whatsapp_app_secret: SecretStr | None = None
     whatsapp_token_encryption_key: SecretStr | None = None
+    telegram_platform_bot_token: SecretStr | None = None
     platform_admin_key: SecretStr | None = None
     # Must remain false until ADM-010 through ADM-015 are implemented and accepted.
     owner_deactivation_api_enabled: bool = False
@@ -41,6 +42,7 @@ class Settings(BaseSettings):
         "whatsapp_verify_token",
         "whatsapp_app_secret",
         "whatsapp_token_encryption_key",
+        "telegram_platform_bot_token",
         "platform_admin_key",
         "openai_api_key",
         "meta_app_secret",

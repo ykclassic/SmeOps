@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.core.telegram import (
     decrypt_telegram_secret,
+    encrypt_telegram_secret,
     hash_telegram_webhook_secret,
 )
 from app.db.session import AsyncSessionFactory
@@ -38,6 +39,80 @@ def platform_webhook_secret(bot_id: str) -> str:
         f"smeops:telegram:webhook:{bot_id}".encode(),
         hashlib.sha256,
     ).hexdigest()
+
+
+async def provision_platform_bot_from_environment() -> bool:
+    """Validate and idempotently persist the configured shared platform bot.
+
+    The bot token is read only from the protected runtime environment, checked
+    against the approved bot identity, encrypted before persistence, and never
+    included in logs or exception messages.
+    """
+    settings = get_settings()
+    configured_token = settings.telegram_platform_bot_token
+    if configured_token is None:
+        return False
+
+    token = configured_token.get_secret_value()
+    try:
+        identity = await get_bot_identity(bot_token=token)
+        if (
+            identity.bot_id != EXPECTED_PLATFORM_BOT_ID
+            or identity.username != EXPECTED_PLATFORM_BOT_USERNAME
+        ):
+            logger.error(
+                "Telegram platform bot provisioning rejected: identity mismatch",
+                extra={"observed_bot_id": identity.bot_id},
+            )
+            return False
+
+        encrypted_token = encrypt_telegram_secret(token)
+        webhook_hash = hash_telegram_webhook_secret(
+            platform_webhook_secret(identity.bot_id)
+        )
+
+        async with AsyncSessionFactory() as session:
+            result = await session.execute(
+                select(TelegramPlatformBot).where(
+                    TelegramPlatformBot.singleton_key == "platform"
+                )
+            )
+            platform_bot = result.scalar_one_or_none()
+            if platform_bot is not None and platform_bot.bot_id != identity.bot_id:
+                logger.error(
+                    "Telegram platform bot provisioning rejected: singleton identity conflict"
+                )
+                return False
+
+            if platform_bot is None:
+                platform_bot = TelegramPlatformBot(
+                    singleton_key="platform",
+                    bot_id=identity.bot_id,
+                    bot_username=identity.username,
+                    bot_token_encrypted=encrypted_token,
+                    webhook_secret_hash=webhook_hash,
+                    status="active",
+                )
+                session.add(platform_bot)
+            else:
+                platform_bot.bot_username = identity.username
+                platform_bot.bot_token_encrypted = encrypted_token
+                platform_bot.webhook_secret_hash = webhook_hash
+                platform_bot.status = "active"
+
+            await session.commit()
+
+        logger.info(
+            "Shared Telegram platform bot credential provisioned",
+            extra={"bot_id": identity.bot_id, "status": "active"},
+        )
+        return True
+    except Exception as exc:
+        logger.error(
+            "Shared Telegram platform bot provisioning failed",
+            extra={"error_type": type(exc).__name__},
+        )
+        return False
 
 
 async def ensure_platform_webhook(platform_bot: TelegramPlatformBot) -> None:
