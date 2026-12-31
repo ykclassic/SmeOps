@@ -19,7 +19,9 @@ def _register(client: TestClient, slug: str, email: str) -> str:
     )
     assert response.status_code == 201
     account_token = response.json()["access_token"]
-    workspaces = client.get("/auth/workspaces", headers={"Authorization": f"Bearer {account_token}"})
+    workspaces = client.get(
+        "/auth/workspaces", headers={"Authorization": f"Bearer {account_token}"}
+    )
     assert workspaces.status_code == 200 and len(workspaces.json()) == 1
     selected = client.post(
         "/auth/select-workspace",
