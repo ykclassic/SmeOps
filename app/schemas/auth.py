@@ -46,6 +46,30 @@ class LoginRequest(BaseModel):
         return EmailStr(str(value).strip().casefold())
 
 
+class WorkspaceCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    business_name: str = Field(min_length=2, max_length=160)
+    business_timezone: str = Field(default="Africa/Lagos", min_length=1, max_length=64)
+
+    @field_validator("business_name")
+    @classmethod
+    def normalize_workspace_name(cls, value: str) -> str:
+        normalized = " ".join(value.split())
+        if len(normalized) < 2:
+            raise ValueError("Business name must contain at least two non-space characters")
+        return normalized
+
+    @field_validator("business_timezone")
+    @classmethod
+    def validate_workspace_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("Business timezone must be a valid IANA timezone") from exc
+        return value
+
+
 class WorkspaceSelectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
