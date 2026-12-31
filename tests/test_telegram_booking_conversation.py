@@ -85,14 +85,22 @@ def test_telegram_booking_journey_and_cross_channel_conflict(
                 "/auth/register",
                 json={
                     "business_name": "Telegram Booking Salon",
-                    "tenant_slug": slug,
                     "email": f"{slug}@example.com",
                     "password": "Correct-Horse-Battery-42",
                     "business_timezone": "Africa/Lagos",
                 },
             )
             assert registration.status_code == 201
-            auth = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+            account_token = registration.json()["access_token"]
+            workspaces = client.get("/auth/workspaces", headers={"Authorization": f"Bearer {account_token}"})
+            assert workspaces.status_code == 200 and len(workspaces.json()) == 1
+            selected = client.post(
+                "/auth/select-workspace",
+                headers={"Authorization": f"Bearer {account_token}"},
+                json={"tenant_id": workspaces.json()[0]["tenant_id"]},
+            )
+            assert selected.status_code == 200
+            auth = {"Authorization": f"Bearer {selected.json()['access_token']}"}
             identity = client.get("/auth/me", headers=auth)
             tenant_id = UUID(identity.json()["tenant_id"])
 
