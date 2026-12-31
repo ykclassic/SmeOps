@@ -45,11 +45,23 @@ def test_conversation_inbox_is_authenticated_and_tenant_scoped(monkeypatch):
 
             account_token_a = registration_a.json()["access_token"]
             account_token_b = registration_b.json()["access_token"]
-            workspace_a = client.get("/auth/workspaces", headers={"Authorization": f"Bearer {account_token_a}"})
-            workspace_b = client.get("/auth/workspaces", headers={"Authorization": f"Bearer {account_token_b}"})
+            workspace_a = client.get(
+                "/auth/workspaces", headers={"Authorization": f"Bearer {account_token_a}"}
+            )
+            workspace_b = client.get(
+                "/auth/workspaces", headers={"Authorization": f"Bearer {account_token_b}"}
+            )
             assert workspace_a.status_code == 200 and workspace_b.status_code == 200
-            selected_a = client.post("/auth/select-workspace", headers={"Authorization": f"Bearer {account_token_a}"}, json={"tenant_id": workspace_a.json()[0]["tenant_id"]})
-            selected_b = client.post("/auth/select-workspace", headers={"Authorization": f"Bearer {account_token_b}"}, json={"tenant_id": workspace_b.json()[0]["tenant_id"]})
+            selected_a = client.post(
+                "/auth/select-workspace",
+                headers={"Authorization": f"Bearer {account_token_a}"},
+                json={"tenant_id": workspace_a.json()[0]["tenant_id"]},
+            )
+            selected_b = client.post(
+                "/auth/select-workspace",
+                headers={"Authorization": f"Bearer {account_token_b}"},
+                json={"tenant_id": workspace_b.json()[0]["tenant_id"]},
+            )
             assert selected_a.status_code == 200 and selected_b.status_code == 200
             token_a = selected_a.json()["access_token"]
             token_b = selected_b.json()["access_token"]
