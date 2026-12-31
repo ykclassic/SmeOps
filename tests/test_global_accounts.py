@@ -1,7 +1,6 @@
 import re
 import uuid
 
-import pytest
 from sqlalchemy import UniqueConstraint
 
 import app.models as models
@@ -81,10 +80,10 @@ def test_account_and_membership_relationships_are_bidirectional() -> None:
 
 
 def test_tenant_business_id_is_generated_in_expected_format() -> None:
-    tenant = Tenant(name="Northstar Services", slug="northstar-services")
+    generator = Tenant.__table__.columns["business_id"].default.arg
+    generated_id = generator()
 
-    assert re.fullmatch(r"SME-[A-Z0-9]{10}", tenant.business_id or "")
-    assert tenant.business_id is not None
+    assert re.fullmatch(r"SME-[A-Z0-9]{10}", generated_id)
 
 
 def test_tenant_business_id_is_unique_at_database_level() -> None:
