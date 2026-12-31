@@ -12,11 +12,13 @@ from app.schemas.auth import (
     LoginRequest,
     RegisterRequest,
     TokenResponse,
+    WorkspaceCreateRequest,
     WorkspaceResponse,
     WorkspaceSelectRequest,
 )
 from app.services.account_auth import (
     authenticate_account,
+    create_account_workspace,
     list_account_workspaces,
     register_account_and_first_workspace,
 )
@@ -115,6 +117,46 @@ async def workspaces(
         for tenant, membership in memberships
     ]
 
+
+
+@router.post("/workspaces", response_model=WorkspaceResponse, status_code=status.HTTP_201_CREATED)
+async def create_workspace(
+    payload: WorkspaceCreateRequest,
+    session: DbSession,
+    account: CurrentAccount,
+) -> WorkspaceResponse:
+    identifier = str(account.id)
+    try:
+        await consume_auth_attempt(
+            session,
+            scope="workspace-create",
+            identifier=identifier,
+        )
+    except AuthRateLimitExceeded as exc:
+        raise _rate_limit_error(exc, "workspace creation") from exc
+
+    try:
+        tenant, membership = await create_account_workspace(
+            session,
+            account=account,
+            business_name=payload.business_name,
+            business_timezone=payload.business_timezone,
+        )
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Workspace could not be created. Try again.",
+        ) from exc
+
+    return WorkspaceResponse(
+        tenant_id=str(tenant.id),
+        business_id=tenant.business_id,
+        business_name=tenant.name,
+        status=tenant.status,
+        role=membership.role,
+    )
 
 @router.post("/select-workspace", response_model=TokenResponse)
 async def select_workspace(
