@@ -1,3 +1,4 @@
+from app.models.account import Account
 from app.models.auth_rate_limit import AuthRateLimitBucket
 from app.models.business import Appointment, AuditEvent, BusinessHours, Customer, Service
 from app.models.jobs import BackgroundJob
@@ -25,6 +26,7 @@ from app.models.whatsapp_outbound import WhatsAppOutboundMessage
 from app.models.worker import WorkerHeartbeat
 
 __all__ = [
+    "Account",
     "Appointment",
     "AuthRateLimitBucket",
     "AuditEvent",
