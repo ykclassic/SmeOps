@@ -1,17 +1,24 @@
-from uuid import uuid4
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.api.dependencies import CurrentUser, DbSession
-from app.core.security import create_access_token, hash_password, verify_password
-from app.models import Tenant, User
+from app.api.dependencies import CurrentAccount, CurrentUser, DbSession
+from app.core.security import create_account_access_token, create_workspace_access_token
+from app.models import Account, Tenant, User
 from app.schemas.auth import (
     CurrentUserResponse,
     LoginRequest,
     RegisterRequest,
     TokenResponse,
+    WorkspaceResponse,
+    WorkspaceSelectRequest,
+)
+from app.services.account_auth import (
+    authenticate_account,
+    list_account_workspaces,
+    register_account_and_first_workspace,
 )
 from app.services.auth_rate_limit import (
     AuthRateLimitExceeded,
@@ -22,107 +29,131 @@ from app.services.auth_rate_limit import (
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
 
+def _rate_limit_error(exc: AuthRateLimitExceeded, action: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=f"Too many {action} attempts. Try again later.",
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
+
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(payload: RegisterRequest, session: DbSession) -> TokenResponse:
-    rate_limit_identifier = f"{payload.tenant_slug}:{str(payload.email).strip().lower()}"
+    email = str(payload.email).strip().casefold()
     try:
-        await consume_auth_attempt(
-            session,
-            scope="register",
-            identifier=rate_limit_identifier,
-        )
+        await consume_auth_attempt(session, scope="register", identifier=email)
     except AuthRateLimitExceeded as exc:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many registration attempts. Try again later.",
-            headers={"Retry-After": str(exc.retry_after)},
-        ) from exc
+        raise _rate_limit_error(exc, "registration") from exc
 
-    existing = await session.execute(select(Tenant.id).where(Tenant.slug == payload.tenant_slug))
-    if existing.scalar_one_or_none() is not None:
-        raise HTTPException(status_code=409, detail="Business identifier is unavailable")
-
-    tenant = Tenant(
-        id=uuid4(),
-        name=payload.business_name,
-        slug=payload.tenant_slug,
-        business_timezone=payload.business_timezone,
-        status="active",
-    )
-    user = User(
-        id=uuid4(),
-        tenant_id=tenant.id,
-        email=str(payload.email).strip().lower(),
-        password_hash=hash_password(payload.password.get_secret_value()),
-        role="owner",
-        status="active",
-    )
-    session.add_all([tenant, user])
     try:
+        registered = await register_account_and_first_workspace(
+            session,
+            business_name=payload.business_name,
+            email=email,
+            password=payload.password.get_secret_value(),
+            business_timezone=payload.business_timezone,
+        )
         await session.commit()
     except IntegrityError as exc:
         await session.rollback()
+        # Do not disclose whether an email is already registered.
         raise HTTPException(
-            status_code=409,
-            detail="Business identifier or account already exists",
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with these registration details already exists",
         ) from exc
 
-    await clear_auth_attempts(
-        session,
-        scope="register",
-        identifier=rate_limit_identifier,
+    await clear_auth_attempts(session, scope="register", identifier=email)
+    token = create_account_access_token(
+        account_id=registered.account.id,
+        credential_version=registered.account.credential_version,
     )
-    token = create_access_token(user_id=user.id, tenant_id=tenant.id)
-    return TokenResponse(access_token=token)
+    return TokenResponse(access_token=token, scope="account")
 
 
 @router.post("/login", response_model=TokenResponse)
 async def login(payload: LoginRequest, session: DbSession) -> TokenResponse:
-    rate_limit_identifier = f"{payload.tenant_slug}:{str(payload.email).strip().lower()}"
+    email = str(payload.email).strip().casefold()
     try:
-        await consume_auth_attempt(
-            session,
-            scope="login",
-            identifier=rate_limit_identifier,
-        )
+        await consume_auth_attempt(session, scope="login", identifier=email)
     except AuthRateLimitExceeded as exc:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many login attempts. Try again later.",
-            headers={"Retry-After": str(exc.retry_after)},
-        ) from exc
+        raise _rate_limit_error(exc, "login") from exc
 
-    result = await session.execute(
-        select(User)
-        .join(Tenant, Tenant.id == User.tenant_id)
-        .where(
-            Tenant.slug == payload.tenant_slug,
-            or_(
-                Tenant.status == "active",
-                (Tenant.status == "deactivated") & (User.role == "owner"),
-            ),
-            User.email == str(payload.email).strip().lower(),
-            User.status == "active",
-        )
+    account = await authenticate_account(
+        session,
+        email=email,
+        password=payload.password.get_secret_value(),
     )
-    user = result.scalar_one_or_none()
-    if user is None or not verify_password(
-        payload.password.get_secret_value(),
-        user.password_hash,
-    ):
+    if account is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid business identifier, email or password",
+            detail="Invalid email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    await clear_auth_attempts(
-        session,
-        scope="login",
-        identifier=rate_limit_identifier,
+    await clear_auth_attempts(session, scope="login", identifier=email)
+    token = create_account_access_token(
+        account_id=account.id,
+        credential_version=account.credential_version,
     )
-    token = create_access_token(user_id=user.id, tenant_id=user.tenant_id)
-    return TokenResponse(access_token=token)
+    return TokenResponse(access_token=token, scope="account")
+
+
+@router.get("/workspaces", response_model=list[WorkspaceResponse])
+async def workspaces(
+    session: DbSession,
+    account: CurrentAccount,
+) -> list[WorkspaceResponse]:
+    memberships = await list_account_workspaces(session, account_id=account.id)
+    return [
+        WorkspaceResponse(
+            tenant_id=str(tenant.id),
+            business_id=tenant.business_id,
+            business_name=tenant.name,
+            status=tenant.status,
+            role=membership.role,
+        )
+        for tenant, membership in memberships
+    ]
+
+
+@router.post("/select-workspace", response_model=TokenResponse)
+async def select_workspace(
+    payload: WorkspaceSelectRequest,
+    session: DbSession,
+    account: CurrentAccount,
+) -> TokenResponse:
+    try:
+        tenant_id = UUID(payload.tenant_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Workspace was not found") from None
+
+    result = await session.execute(
+        select(User, Tenant)
+        .join(Tenant, Tenant.id == User.tenant_id)
+        .where(
+            User.account_id == account.id,
+            User.tenant_id == tenant_id,
+            User.status == "active",
+            Tenant.status.in_(("active", "deactivated")),
+        )
+    )
+    membership, tenant = result.one_or_none() or (None, None)
+    if membership is None or tenant is None:
+        raise HTTPException(status_code=404, detail="Workspace was not found")
+
+    # Deactivated workspaces are selectable only by an active owner so the
+    # restricted lifecycle reactivation endpoints remain reachable. Ordinary
+    # business routes still reject the resulting workspace token.
+    if tenant.status == "deactivated" and membership.role != "owner":
+        raise HTTPException(status_code=403, detail="Workspace access is unavailable")
+
+    token = create_workspace_access_token(
+        account_id=account.id,
+        user_id=membership.id,
+        tenant_id=tenant.id,
+        credential_version=account.credential_version,
+    )
+    return TokenResponse(access_token=token, scope="workspace")
 
 
 @router.get("/me", response_model=CurrentUserResponse)
