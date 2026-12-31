@@ -59,7 +59,6 @@ test("deactivated owner is limited to the reactivation flow", async ({ page }) =
 
 
 test("deactivation remains backend-gated and does not log out an active owner on rejection", async ({ page }) => {
-  test.skip(!process.env.E2E_DASHBOARD_URL, "E2E_DASHBOARD_URL is required");
   let deactivationCalls = 0;
   await page.route("**/api/**", async (route) => {
     const request = route.request();
