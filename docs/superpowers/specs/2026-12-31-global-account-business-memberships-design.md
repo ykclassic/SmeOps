@@ -142,12 +142,12 @@ The user can switch workspaces from the dashboard without re-entering credential
 
 ### Token and request authorization
 
-Use distinct token scopes:
+Use distinct, explicitly typed token scopes (legacy tokens without a scope claim must be rejected after cutover):
 
 - **Account scope:** authenticated global account; no business authorization.
 - **Business scope:** account ID, membership ID, tenant ID, issuer, issued-at and expiry claims.
 
-For every business-scoped API request, resolve and validate the account, membership and tenant from the database. Check:
+The account-level dependency may accept either a valid account-scoped or business-scoped token, but it validates only the global account and never grants business access. This permits workspace listing, switching, and creating another business from the dashboard. Business-scoped dependencies must require a business-scope token and resolve the account, membership and tenant from the database. Check:
 - account is active;
 - membership belongs to that account and tenant and is active;
 - tenant lifecycle permits the requested operation;
@@ -155,7 +155,7 @@ For every business-scoped API request, resolve and validate the account, members
 
 Continue to pass the existing membership/User row to business routes so audit actor IDs and tenant scoping remain stable. Account-scoped endpoints (workspace listing and business creation) must use a separate dependency and must not accidentally satisfy business-scoped route dependencies.
 
-Deactivated-tenant owner access must preserve the existing restricted lifecycle behavior. Suspended and pending tenants must not gain ordinary workspace access. Membership disablement must block access even when an old token remains unexpired.
+Deactivated-tenant owner access must preserve the existing restricted lifecycle behavior. Suspended and pending tenants must not gain ordinary workspace access. Membership disablement must block business access even when an old token remains unexpired. An account-scoped dependency must not infer or grant membership access from a token's tenant or membership claims.
 
 ## 8. Business creation after registration
 
@@ -191,7 +191,7 @@ Password recovery is account-scoped, not business-scoped:
 3. Generate a high-entropy, single-use, expiring reset token; persist only a cryptographic hash.
 4. Rate-limit requests and attempts; do not log tokens or passwords.
 5. On successful token validation, atomically consume the token and update the global Account password hash.
-6. Invalidate existing account/workspace sessions using an account credential-version or equivalent revocation mechanism.
+6. Invalidate existing account/workspace sessions using an account credential-version or equivalent revocation mechanism. Check the credential version against the database on authenticated requests so password changes take effect before token expiry.
 7. Preserve the existing password policy (minimum 12 characters, maximum 128) unless separately approved.
 
 Email delivery must use a provider adapter and verified configuration. Do not enable reset emails in production until delivery, domain/sender configuration, rate limits, token expiry, single-use behavior, and failure handling are tested in staging. The specific provider remains an implementation/configuration decision; no credentials are included in this design.
