@@ -38,20 +38,23 @@ async def register_account_and_first_workspace(
     """
     normalized_email = email.strip().casefold()
     account = Account(
+        id=uuid.uuid4(),
         email=normalized_email,
         password_hash=hash_password(password),
         status="active",
         credential_version=0,
     )
     tenant = Tenant(
+        id=uuid.uuid4(),
         name=business_name,
         slug=_internal_tenant_slug(business_name),
         business_timezone=business_timezone,
         status="active",
     )
     membership = User(
-        tenant=tenant,
-        account=account,
+        id=uuid.uuid4(),
+        tenant_id=tenant.id,
+        account_id=account.id,
         email=normalized_email,
         password_hash=account.password_hash,
         role="owner",
