@@ -1,6 +1,7 @@
 import re
 import uuid
 from dataclasses import dataclass
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -87,7 +88,7 @@ async def authenticate_account(
 async def list_account_workspaces(
     session: AsyncSession,
     *,
-    account_id,
+    account_id: UUID,
 ) -> list[tuple[Tenant, User]]:
     result = await session.execute(
         select(Tenant, User)
@@ -111,14 +112,16 @@ async def create_account_workspace(
 ) -> tuple[Tenant, User]:
     """Stage a new tenant and owner membership for an authenticated account."""
     tenant = Tenant(
+        id=uuid.uuid4(),
         name=business_name,
         slug=_internal_tenant_slug(business_name),
         business_timezone=business_timezone,
         status="active",
     )
     membership = User(
-        tenant=tenant,
-        account=account,
+        id=uuid.uuid4(),
+        tenant_id=tenant.id,
+        account_id=account.id,
         email=account.email,
         password_hash=account.password_hash,
         role="owner",
