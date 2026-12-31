@@ -93,5 +93,7 @@ class WorkspaceResponse(BaseModel):
 class CurrentUserResponse(BaseModel):
     id: str
     tenant_id: str
+    business_id: str | None
+    business_name: str
     email: EmailStr
     role: str
