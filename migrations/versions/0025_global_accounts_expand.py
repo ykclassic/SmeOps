@@ -79,9 +79,31 @@ def upgrade() -> None:
         ["business_id"],
         unique=True,
     )
+    op.execute(
+        """
+        CREATE FUNCTION prevent_tenant_business_id_change() RETURNS trigger AS $
+        BEGIN
+            IF OLD.business_id IS NOT NULL
+               AND NEW.business_id IS DISTINCT FROM OLD.business_id THEN
+                RAISE EXCEPTION 'tenant business_id is immutable';
+            END IF;
+            RETURN NEW;
+        END;
+        $ LANGUAGE plpgsql
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER trg_tenants_business_id_immutable
+        BEFORE UPDATE OF business_id ON tenants
+        FOR EACH ROW EXECUTE FUNCTION prevent_tenant_business_id_change()
+        """
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER IF EXISTS trg_tenants_business_id_immutable ON tenants")
+    op.execute("DROP FUNCTION IF EXISTS prevent_tenant_business_id_change()")
     op.drop_index("uq_tenants_business_id", table_name="tenants")
     op.drop_column("tenants", "business_id")
     op.drop_constraint("uq_users_account_tenant", "users", type_="unique")
