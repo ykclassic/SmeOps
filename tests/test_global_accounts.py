@@ -34,9 +34,15 @@ def test_account_email_has_database_enforced_case_insensitive_uniqueness() -> No
 
 
 def test_account_status_is_constrained_to_supported_values() -> None:
-    checks = " ".join(str(constraint.sqltext) for constraint in Account.__table__.constraints if hasattr(constraint, "sqltext"))
-    assert "active" in checks
-    assert "disabled" in checks
+    checks = [
+        str(constraint.sqltext)
+        for constraint in Account.__table__.constraints
+        if hasattr(constraint, "sqltext")
+    ]
+    check_sql = " ".join(checks)
+
+    assert "active" in check_sql
+    assert "disabled" in check_sql
 
 
 def test_user_remains_membership_and_account_id_is_expand_nullable() -> None:
@@ -93,8 +99,13 @@ def test_tenant_business_id_is_unique_at_database_level() -> None:
         if isinstance(constraint, UniqueConstraint)
     ]
     indexes = tuple(Tenant.__table__.indexes)
-
-    assert any("business_id" in {column.name for column in item.columns} for item in constraints) or any(
-        item.unique and any(column.name == "business_id" for column in item.columns)
-        for item in indexes
+    unique_constraint_present = any(
+        "business_id" in {column.name for column in constraint.columns}
+        for constraint in constraints
     )
+    unique_index_present = any(
+        index.unique and any(column.name == "business_id" for column in index.columns)
+        for index in indexes
+    )
+
+    assert unique_constraint_present or unique_index_present
