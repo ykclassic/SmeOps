@@ -43,4 +43,11 @@ test("account login selects, switches and creates isolated business workspaces",
   await page.getByRole("button").filter({ hasText: "SME-0000000003" }).click();
   await expect(page.getByRole("heading", { name: "Good day" })).toBeVisible();
   await expect(page.getByText("E2E Studio Gamma · SME-0000000003")).toBeVisible();
+
+  await page.getByRole("button", { name: "Switch workspace" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in to your workspace" })).toBeVisible();
+  cookies = await context.cookies();
+  expect(cookies.find((cookie) => cookie.name === "smeops_account_session")).toBeUndefined();
+  expect(cookies.find((cookie) => cookie.name === "smeops_session")).toBeUndefined();
 });
