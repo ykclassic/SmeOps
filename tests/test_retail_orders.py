@@ -10,14 +10,22 @@ def _register(client: TestClient, slug: str) -> str:
         "/auth/register",
         json={
             "business_name": f"Retail {slug}",
-            "tenant_slug": slug,
             "email": f"{slug}@example.com",
             "password": "Correct-Horse-Battery-42",
             "business_timezone": "Africa/Lagos",
         },
     )
     assert response.status_code == 201
-    return response.json()["access_token"]
+    account_token = response.json()["access_token"]
+    workspaces = client.get("/auth/workspaces", headers={"Authorization": f"Bearer {account_token}"})
+    assert workspaces.status_code == 200 and len(workspaces.json()) == 1
+    selected = client.post(
+        "/auth/select-workspace",
+        headers={"Authorization": f"Bearer {account_token}"},
+        json={"tenant_id": workspaces.json()[0]["tenant_id"]},
+    )
+    assert selected.status_code == 200
+    return selected.json()["access_token"]
 
 
 def test_retail_orders_are_tenant_scoped_idempotent_and_stock_safe() -> None:
