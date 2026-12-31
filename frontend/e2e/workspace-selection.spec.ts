@@ -8,6 +8,9 @@ test("account login selects, switches and creates isolated business workspaces",
   await page.getByLabel("Password").fill("E2E-only-password-123");
   await page.getByRole("button", { name: "Sign in" }).click();
 
+  await expect.poll(async () =>
+    (await context.cookies()).some((cookie) => cookie.name === "smeops_account_session"),
+  ).toBe(true);
   await expect(page.getByRole("heading", { name: "Choose a business" })).toBeVisible();
   await expect(page.getByRole("button").filter({ hasText: "SME-0000000001" })).toBeVisible();
   await expect(page.getByRole("button").filter({ hasText: "SME-0000000002" })).toBeVisible();
