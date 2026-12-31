@@ -87,7 +87,7 @@ def test_account_and_membership_relationships_are_bidirectional() -> None:
 
 def test_tenant_business_id_is_generated_in_expected_format() -> None:
     generator = Tenant.__table__.columns["business_id"].default.arg
-    generated_id = generator()
+    generated_id = generator(None)
 
     assert re.fullmatch(r"SME-[A-Z0-9]{10}", generated_id)
 
