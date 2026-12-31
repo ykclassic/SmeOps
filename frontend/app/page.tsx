@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type User = { id: string; tenant_id: string; email: string; role: string };
+type Workspace = { tenant_id: string; business_id: string | null; business_name: string; status: string; role: string };
 type Service = {
   id: string;
   name: string;
@@ -127,10 +128,11 @@ function shortDate(value: string): string {
 
 export default function HomePage() {
   const [user, setUser] = useState<User | null>(null);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceName, setWorkspaceName] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [authForm, setAuthForm] = useState({
     business_name: "",
-    tenant_slug: "",
     email: "",
     password: "",
     business_timezone: "Africa/Lagos",
@@ -500,15 +502,14 @@ export default function HomePage() {
           if (lifecycle) setLifecycleStatus(lifecycle.status);
         }
       } catch {
-        // Ordinary dashboard authentication intentionally rejects deactivated
-        // tenants. Probe the restricted lifecycle endpoint before showing login.
         const lifecycle = await api<LifecycleStatus>("account/lifecycle").catch(() => null);
         if (!mounted) return;
         if (lifecycle?.status === "deactivated") {
           setLifecycleStatus("deactivated");
           setLifecycleOnly(true);
         } else {
-          setUser(null);
+          const available = await api<Workspace[]>("auth/workspaces").catch(() => []);
+          if (mounted) setWorkspaces(available);
         }
       } finally {
         if (mounted) setLoading(false);
@@ -554,28 +555,94 @@ export default function HomePage() {
         method: "POST",
         body: JSON.stringify(
           authMode === "login"
-            ? {
-                tenant_slug: authForm.tenant_slug,
+            ? { email: authForm.email, password: authForm.password }
+            : {
+                business_name: authForm.business_name,
                 email: authForm.email,
                 password: authForm.password,
-              }
-            : authForm,
+                business_timezone: authForm.business_timezone,
+              },
         ),
+      });
+      const available = await api<Workspace[]>("auth/workspaces");
+      setWorkspaces(available);
+      setUser(null);
+      setNotice(authMode === "register" ? "Account created. Select your new business workspace." : "Signed in. Select a business workspace.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Authentication failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function selectWorkspace(workspace: Workspace) {
+    setBusy(true);
+    setError("");
+    try {
+      await api("auth/select-workspace", {
+        method: "POST",
+        body: JSON.stringify({ tenant_id: workspace.tenant_id }),
       });
       const lifecycle = await api<LifecycleStatus>("account/lifecycle").catch(() => null);
       if (lifecycle?.status === "deactivated") {
         setLifecycleStatus("deactivated");
         setLifecycleOnly(true);
         setUser(null);
-        setNotice("This business account is deactivated. Reactivate it to restore dashboard access.");
+        setNotice("This business is deactivated. Only its restricted lifecycle actions are available.");
         return;
       }
       const identity = await api<User>("auth/me");
       setLifecycleStatus(lifecycle?.status ?? "active");
       setUser(identity);
-      setNotice(authMode === "register" ? "Business workspace created." : "Signed in.");
+      setWorkspaces([]);
+      setTab("overview");
+      setNotice(`Switched to ${workspace.business_name}.`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Authentication failed");
+      const lifecycle = await api<LifecycleStatus>("account/lifecycle").catch(() => null);
+      if (lifecycle?.status === "deactivated") {
+        setLifecycleStatus("deactivated");
+        setLifecycleOnly(true);
+        setUser(null);
+      } else {
+        setError(reason instanceof Error ? reason.message : "Could not open this workspace");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function showWorkspaceChooser() {
+    setBusy(true);
+    setError("");
+    try {
+      setWorkspaces(await api<Workspace[]>("auth/workspaces"));
+      setUser(null);
+      setServices([]);
+      setAppointments([]);
+      setConversations([]);
+      setMessages([]);
+      setConnection(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load workspaces");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createWorkspace(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const created = await api<Workspace>("auth/workspaces", {
+        method: "POST",
+        body: JSON.stringify({ business_name: workspaceName, business_timezone: "Africa/Lagos" }),
+      });
+      setWorkspaceName("");
+      setWorkspaces(await api<Workspace[]>("auth/workspaces"));
+      setNotice(`${created.business_name} created. Select it to continue.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not create workspace");
     } finally {
       setBusy(false);
     }
@@ -705,6 +772,8 @@ export default function HomePage() {
     setLifecycleStatus(null);
     setReactivationForm({ confirmation: "", password: "" });
     setUser(null);
+    setWorkspaces([]);
+    setWorkspaceName("");
     setServices([]);
     setAppointments([]);
     setConversations([]);
@@ -855,6 +924,46 @@ export default function HomePage() {
     );
   }
 
+  if (!user && workspaces.length > 0 && !lifecycleOnly) {
+    return (
+      <main className="auth-shell">
+        <section className="auth-aside">
+          <div className="brand-lockup"><span className="brand-mark">S</span><span>SmeOps</span></div>
+          <div className="auth-copy">
+            <span className="eyebrow">YOUR BUSINESS WORKSPACES</span>
+            <h1>One account, <em>many businesses.</em></h1>
+            <p>Select the business you want to manage. Each workspace has separate operational data and access controls.</p>
+          </div>
+          <div className="auth-footnote">Business ID is displayed in each workspace.</div>
+        </section>
+        <section className="auth-panel">
+          <div className="auth-card">
+            <span className="eyebrow">WORKSPACE SELECTOR</span>
+            <h2>Choose a business</h2>
+            <p className="muted">Select a workspace to open its dashboard.</p>
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <div className="stack-form">
+              {workspaces.map((workspace) => (
+                <button key={workspace.tenant_id} type="button" className="button button-quiet full-width" disabled={busy || (workspace.status !== "active" && workspace.role !== "owner")} onClick={() => void selectWorkspace(workspace)}>
+                  <strong>{workspace.business_name}</strong>
+                  <span>{workspace.business_id ?? "Business ID pending"} · {workspace.role} · {workspace.status}</span>
+                </button>
+              ))}
+              {workspaces.length === 0 && <p className="muted">No business workspaces are currently available.</p>}
+            </div>
+            <form className="stack-form" onSubmit={createWorkspace}>
+              <label>Create another business workspace
+                <input required minLength={2} maxLength={160} value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} placeholder="Business name" />
+              </label>
+              <button className="button button-primary full-width" disabled={busy || workspaceName.trim().length < 2}>{busy ? "Please wait…" : "Create business"}</button>
+            </form>
+            <button type="button" className="text-button" onClick={logout}>Sign out</button>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
   if (!user) {
     return (
       <main className="auth-shell">
@@ -871,18 +980,17 @@ export default function HomePage() {
           <form className="auth-card" onSubmit={submitAuth}>
             <span className="eyebrow">{authMode === "login" ? "WELCOME BACK" : "GET STARTED"}</span>
             <h2>{authMode === "login" ? "Sign in to your workspace" : "Create your business workspace"}</h2>
-            <p className="muted">{authMode === "login" ? "Enter your business account details." : "Set up your salon or service business."}</p>
+            <p className="muted">{authMode === "login" ? "Sign in with your email and password, then choose a business." : "Create your account and first business workspace."}</p>
             {authMode === "register" && (
               <label>Business name<input required minLength={2} value={authForm.business_name} onChange={(e) => setAuthForm({ ...authForm, business_name: e.target.value })} placeholder="e.g. Studio Ada" /></label>
             )}
-            <label>Business ID<input required value={authForm.tenant_slug} onChange={(e) => setAuthForm({ ...authForm, tenant_slug: e.target.value.toLowerCase().replace(/\s+/g, "-") })} placeholder="studio-ada" /></label>
             <label>Email address<input required type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} placeholder="you@example.com" /></label>
             <label>Password<input required type="password" minLength={authMode === "register" ? 12 : 1} value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} placeholder="Enter your password" /></label>
             {authMode === "register" && (
               <label>Business timezone<select value={authForm.business_timezone} onChange={(e) => setAuthForm({ ...authForm, business_timezone: e.target.value })}><option value="Africa/Lagos">Africa/Lagos (WAT)</option><option value="Africa/Accra">Africa/Accra (GMT)</option></select></label>
             )}
             {error && <p className="form-error">{error}</p>}
-            <button className="button button-primary full-width" disabled={busy}>{busy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create workspace"}</button>
+            <button className="button button-primary full-width" disabled={busy}>{busy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create account"}</button>
             <p className="auth-switch">
               {authMode === "login" ? "New to SmeOps?" : "Already have a workspace?"}{" "}
               <button type="button" className="text-button" onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setError(""); }}>
@@ -931,7 +1039,7 @@ export default function HomePage() {
       <section className="main-area">
         <header className="topbar">
           <div><span className="breadcrumb">Workspace</span><span className="breadcrumb-separator">/</span><strong>{nav.find((item) => item.id === tab)?.label}</strong></div>
-          <div className="topbar-actions"><span className="timezone-chip">WAT · Africa/Lagos</span><button className="button button-quiet" onClick={refresh} disabled={busy}>↻ Refresh</button><button className="profile-avatar top-avatar" onClick={logout} title="Sign out">{user.email.slice(0, 1).toUpperCase()}</button></div>
+          <div className="topbar-actions"><span className="timezone-chip">WAT · Africa/Lagos</span><button className="button button-quiet" onClick={() => void showWorkspaceChooser()} disabled={busy}>Switch workspace</button><button className="button button-quiet" onClick={refresh} disabled={busy}>↻ Refresh</button><button className="profile-avatar top-avatar" onClick={logout} title="Sign out">{user.email.slice(0, 1).toUpperCase()}</button></div>
         </header>
 
         <div className="page-content">
