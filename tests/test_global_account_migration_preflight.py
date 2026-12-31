@@ -2,7 +2,11 @@ from types import SimpleNamespace
 from uuid import UUID
 
 
-from scripts.audit_global_account_migration import build_report, collect_report
+from scripts.audit_global_account_migration import (
+    DUPLICATE_EMAIL_QUERY,
+    build_report,
+    collect_report,
+)
 
 
 def test_preflight_detects_case_and_whitespace_normalized_email_collisions() -> None:
@@ -90,3 +94,10 @@ async def test_preflight_uses_read_only_transaction_and_select_only_query() -> N
         not statement.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE", "ALTER", "DROP"))
         for statement in connection.statements
     )
+
+
+def test_preflight_query_normalizes_case_and_surrounding_whitespace() -> None:
+    query = str(DUPLICATE_EMAIL_QUERY).lower()
+
+    assert "lower(btrim(email))" in query
+    assert "having count(*) > 1" in query
