@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import CurrentAccount, CurrentUser, DbSession
 from app.core.security import create_account_access_token, create_workspace_access_token
-from app.models import Account, Tenant, User
+from app.models import Tenant, User
 from app.schemas.auth import (
     CurrentUserResponse,
     LoginRequest,
