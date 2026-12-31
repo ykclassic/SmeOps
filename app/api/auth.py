@@ -150,6 +150,11 @@ async def create_workspace(
             detail="Workspace could not be created. Try again.",
         ) from exc
 
+    await clear_auth_attempts(
+        session,
+        scope="workspace-create",
+        identifier=identifier,
+    )
     return WorkspaceResponse(
         tenant_id=str(tenant.id),
         business_id=tenant.business_id,
