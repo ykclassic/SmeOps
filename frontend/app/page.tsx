@@ -2,7 +2,14 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-type User = { id: string; tenant_id: string; email: string; role: string };
+type User = {
+  id: string;
+  tenant_id: string;
+  business_id: string | null;
+  business_name: string;
+  email: string;
+  role: string;
+};
 type Workspace = { tenant_id: string; business_id: string | null; business_name: string; status: string; role: string };
 type Service = {
   id: string;
@@ -1054,7 +1061,7 @@ export default function HomePage() {
       <section className="main-area">
         <header className="topbar">
           <div><span className="breadcrumb">Workspace</span><span className="breadcrumb-separator">/</span><strong>{nav.find((item) => item.id === tab)?.label}</strong></div>
-          <div className="topbar-actions"><span className="timezone-chip">WAT · Africa/Lagos</span><button className="button button-quiet" onClick={() => void showWorkspaceChooser()} disabled={busy}>Switch workspace</button><button className="button button-quiet" onClick={refresh} disabled={busy}>↻ Refresh</button><button className="profile-avatar top-avatar" onClick={logout} title="Sign out">{user.email.slice(0, 1).toUpperCase()}</button></div>
+          <div className="topbar-actions"><span className="timezone-chip">{user.business_name} · {user.business_id ?? "Business ID pending"}</span><span className="timezone-chip">WAT · Africa/Lagos</span><button className="button button-quiet" onClick={() => void showWorkspaceChooser()} disabled={busy}>Switch workspace</button><button className="button button-quiet" onClick={refresh} disabled={busy}>↻ Refresh</button><button className="profile-avatar top-avatar" onClick={logout} title="Sign out">{user.email.slice(0, 1).toUpperCase()}</button></div>
         </header>
 
         <div className="page-content">
