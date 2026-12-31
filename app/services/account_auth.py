@@ -97,3 +97,30 @@ async def list_account_workspaces(
         .order_by(Tenant.name.asc(), Tenant.id.asc())
     )
     return list(result.all())
+
+
+async def create_account_workspace(
+    session: AsyncSession,
+    *,
+    account: Account,
+    business_name: str,
+    business_timezone: str,
+) -> tuple[Tenant, User]:
+    """Stage a new tenant and owner membership for an authenticated account."""
+    tenant = Tenant(
+        name=business_name,
+        slug=_internal_tenant_slug(business_name),
+        business_timezone=business_timezone,
+        status="active",
+    )
+    membership = User(
+        tenant=tenant,
+        account=account,
+        email=account.email,
+        password_hash=account.password_hash,
+        role="owner",
+        status="active",
+    )
+    session.add_all([tenant, membership])
+    await session.flush()
+    return tenant, membership
