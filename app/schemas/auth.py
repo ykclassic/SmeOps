@@ -4,14 +4,9 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_va
 
 
 class RegisterRequest(BaseModel):
-    model_config = ConfigDict(hide_input_in_errors=True)
+    model_config = ConfigDict(hide_input_in_errors=True, extra="forbid")
 
     business_name: str = Field(min_length=2, max_length=160)
-    tenant_slug: str = Field(
-        pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
-        min_length=3,
-        max_length=80,
-    )
     email: EmailStr
     password: SecretStr = Field(min_length=12, max_length=128)
     business_timezone: str = Field(default="Africa/Lagos", min_length=1, max_length=64)
@@ -24,6 +19,11 @@ class RegisterRequest(BaseModel):
             raise ValueError("Business name must contain at least two non-space characters")
         return normalized
 
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> EmailStr:
+        return EmailStr(str(value).strip().casefold())
+
     @field_validator("business_timezone")
     @classmethod
     def validate_timezone(cls, value: str) -> str:
@@ -35,16 +35,35 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    model_config = ConfigDict(hide_input_in_errors=True)
+    model_config = ConfigDict(hide_input_in_errors=True, extra="forbid")
 
-    tenant_slug: str = Field(min_length=3, max_length=80)
     email: EmailStr
     password: SecretStr = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: EmailStr) -> EmailStr:
+        return EmailStr(str(value).strip().casefold())
+
+
+class WorkspaceSelectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: str = Field(min_length=36, max_length=36)
 
 
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    scope: str
+
+
+class WorkspaceResponse(BaseModel):
+    tenant_id: str
+    business_id: str | None
+    business_name: str
+    status: str
+    role: str
 
 
 class CurrentUserResponse(BaseModel):
