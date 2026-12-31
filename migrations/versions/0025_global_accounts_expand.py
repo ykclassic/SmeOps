@@ -81,15 +81,14 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE FUNCTION prevent_tenant_business_id_change() RETURNS trigger AS $
-        BEGIN
+        CREATE FUNCTION prevent_tenant_business_id_change() RETURNS trigger
+        LANGUAGE plpgsql AS 'BEGIN
             IF OLD.business_id IS NOT NULL
                AND NEW.business_id IS DISTINCT FROM OLD.business_id THEN
-                RAISE EXCEPTION 'tenant business_id is immutable';
+                RAISE EXCEPTION ''tenant business_id is immutable'';
             END IF;
             RETURN NEW;
-        END;
-        $ LANGUAGE plpgsql
+        END;'
         """
     )
     op.execute(
