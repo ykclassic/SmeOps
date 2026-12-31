@@ -1,6 +1,5 @@
 from uuid import UUID
 
-
 from scripts.audit_global_account_migration import (
     DUPLICATE_EMAIL_QUERY,
     build_report,
