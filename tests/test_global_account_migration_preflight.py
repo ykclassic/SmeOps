@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 from uuid import UUID
 
-import pytest
 
 from scripts.audit_global_account_migration import build_report, collect_report
 
