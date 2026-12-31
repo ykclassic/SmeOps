@@ -509,10 +509,17 @@ export default function HomePage() {
           setLifecycleStatus("deactivated");
           setLifecycleOnly(true);
         } else {
-          const available = await api<Workspace[]>("auth/workspaces").catch(() => []);
-          if (mounted) {
-            setWorkspaces(available);
-            setWorkspaceSelectionOpen(true);
+          try {
+            const available = await api<Workspace[]>("auth/workspaces");
+            if (mounted) {
+              setWorkspaces(available);
+              setWorkspaceSelectionOpen(true);
+            }
+          } catch {
+            if (mounted) {
+              setWorkspaces([]);
+              setWorkspaceSelectionOpen(false);
+            }
           }
         }
       } finally {
