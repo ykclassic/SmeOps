@@ -7,7 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.dependencies import DbSession, LifecycleOwner, require_roles
 from app.core.config import get_settings
 from app.core.security import verify_password
-from app.models import Tenant, User
+from app.models import Account, Tenant, User
 from app.schemas.lifecycle import (
     OwnerDeactivationRequest,
     OwnerDeactivationResponse,
@@ -72,11 +72,14 @@ async def reactivate_owner_account(
     # Read the latest password hash directly from PostgreSQL after the limiter
     # transaction commits; do not rely on the request identity-map value.
     current_password_hash = await session.scalar(
-        select(User.password_hash).where(
+        select(Account.password_hash)
+        .join(User, User.account_id == Account.id)
+        .where(
             User.id == user.id,
             User.tenant_id == user.tenant_id,
             User.status == "active",
             User.role == "owner",
+            Account.status == "active",
         )
     )
     if current_password_hash is None or not verify_password(
@@ -148,10 +151,13 @@ async def deactivate_owner_account(
         ) from exc
 
     current_password_hash = await session.scalar(
-        select(User.password_hash).where(
+        select(Account.password_hash)
+        .join(User, User.account_id == Account.id)
+        .where(
             User.id == user.id,
             User.tenant_id == user.tenant_id,
             User.status == "active",
+            Account.status == "active",
         )
     )
     if current_password_hash is None or not verify_password(
