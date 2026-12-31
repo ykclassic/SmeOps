@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 
 test("deactivated owner is limited to the reactivation flow", async ({ page }) => {
-  test.skip(!process.env.E2E_DASHBOARD_URL, "E2E_DASHBOARD_URL is required");
   let reactivated = false;
   let submitted: Record<string, unknown> | null = null;
 
