@@ -1,9 +1,12 @@
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import CheckConstraint, Index, String, func, text
-from sqlalchemy.orm import Mapped, relationship, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKey
+
+if TYPE_CHECKING:
+    from app.models.user import User
 
 
 class Account(UUIDPrimaryKey, TimestampMixin, Base):
