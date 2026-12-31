@@ -248,7 +248,7 @@ def test_nonreactivatable_tenant_cannot_use_lifecycle_auth(tenant_status: str):
         _set_tenant_status(tenant_id, tenant_status)
         login = client.post(
             "/auth/login",
-            json={"tenant_slug": slug, "email": f"{slug}@example.com", "password": PASSWORD},
+            json={"email": email, "password": PASSWORD},
         )
         status_response = client.get("/account/lifecycle", headers=_headers(token))
         reactivate_response = _reactivate(client, token)
