@@ -106,8 +106,8 @@ const backend = createServer(async (request, response) => {
 });
 
 const frontend = spawn(
-  process.platform === "win32" ? "npm.cmd" : "npm",
-  ["run", "start", "--", "--hostname", HOST, "--port", String(FRONTEND_PORT)],
+  process.execPath,
+  ["node_modules/next/dist/bin/next", "start", "--hostname", HOST, "--port", String(FRONTEND_PORT)],
   {
     stdio: "inherit",
     env: {
