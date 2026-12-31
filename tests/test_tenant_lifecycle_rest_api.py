@@ -41,14 +41,22 @@ def _register(client: TestClient) -> tuple[str, str]:
         "/auth/register",
         json={
             "business_name": "ADM-011 REST lifecycle test",
-            "tenant_slug": slug,
             "email": f"{slug}@example.com",
             "password": PASSWORD,
             "business_timezone": "Africa/Lagos",
         },
     )
     assert response.status_code == 201
-    return response.json()["access_token"], slug
+    account_token = response.json()["access_token"]
+    workspaces = client.get("/auth/workspaces", headers=_headers(account_token))
+    assert workspaces.status_code == 200 and len(workspaces.json()) == 1
+    selected = client.post(
+        "/auth/select-workspace",
+        headers=_headers(account_token),
+        json={"tenant_id": workspaces.json()[0]["tenant_id"]},
+    )
+    assert selected.status_code == 200
+    return selected.json()["access_token"], slug
 
 
 def _set_status(tenant_id: str, value: str) -> None:
