@@ -77,8 +77,15 @@ def test_embedded_signup_is_durable_encrypted_retryable_and_owner_managed(monkey
             )
             assert registration.status_code == 201
             account_token = registration.json()["access_token"]
-            workspace_list = client.get("/auth/workspaces", headers={"Authorization": f"Bearer {account_token}"})
-            selected = client.post("/auth/select-workspace", headers={"Authorization": f"Bearer {account_token}"}, json={"tenant_id": workspace_list.json()[0]["tenant_id"]})
+            workspace_list = client.get(
+                "/auth/workspaces",
+                headers={"Authorization": f"Bearer {account_token}"},
+            )
+            selected = client.post(
+                "/auth/select-workspace",
+                headers={"Authorization": f"Bearer {account_token}"},
+                json={"tenant_id": workspace_list.json()[0]["tenant_id"]},
+            )
             assert selected.status_code == 200
             token = selected.json()["access_token"]
             auth = {"Authorization": f"Bearer {token}"}
