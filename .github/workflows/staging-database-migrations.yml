@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_staging:
-        description: Confirm that this operation targets the SmeOps staging database
+        description: Confirm that this operation targets the isolated SmeOps staging database
         required: true
         type: choice
         options:
@@ -19,14 +19,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: smeops-staging-database-migrations
+  group: smeops-global-accounts-staging-migrations
   cancel-in-progress: false
 
 jobs:
   migrate:
-    name: Apply and verify staging migrations
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    name: Apply and verify isolated staging migrations
+    if: github.ref == 'refs/heads/feature/global-accounts-workspaces'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: staging
     env:
@@ -34,6 +34,8 @@ jobs:
       APP_SECRET_KEY: ${{ secrets.APP_SECRET_KEY }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       EXPECTED_DATABASE_NAME: smeops
+      EXPECTED_DATABASE_ROLE: smeops_staging
+      EXPECTED_NEON_HOST_SUFFIX: .c-10.eu-central-1.aws.neon.tech
       CONFIRMED_DATABASE_NAME: ${{ inputs.database_name }}
       CONFIRM_STAGING: ${{ inputs.confirm_staging }}
     steps:
@@ -49,19 +51,19 @@ jobs:
             echo "::error::Database-name confirmation did not match the expected staging database."
             exit 1
           fi
-          if [[ -z "${DATABASE_URL:-}" ]]; then
-            echo "::error::The DATABASE_URL secret is missing from the GitHub staging environment."
+          if [[ -z "${DATABASE_URL:-}" || -z "${APP_SECRET_KEY:-}" ]]; then
+            echo "::error::Required staging environment secrets are missing."
             exit 1
           fi
-          if [[ -z "${APP_SECRET_KEY:-}" ]]; then
-            echo "::error::The APP_SECRET_KEY secret is missing from the GitHub staging environment."
+          if [[ "${GITHUB_REF}" != "refs/heads/feature/global-accounts-workspaces" ]]; then
+            echo "::error::This workflow may only run from the approved feature branch."
             exit 1
           fi
 
-      - name: Check out main
+      - name: Check out the selected feature branch
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -72,29 +74,25 @@ jobs:
       - name: Install application and migration dependencies
         run: python -m pip install .
 
-      - name: Validate database target without printing credentials
+      - name: Validate exact isolated Neon database target without printing credentials
         run: |
           python - <<'PY'
           import os
           from sqlalchemy.engine import make_url
 
-          raw_url = os.environ["DATABASE_URL"]
-          url = make_url(raw_url)
-          expected_name = os.environ["EXPECTED_DATABASE_NAME"]
-
-          if url.database != expected_name:
+          url = make_url(os.environ["DATABASE_URL"])
+          if url.database != os.environ["EXPECTED_DATABASE_NAME"]:
               raise SystemExit("DATABASE_URL does not identify the expected staging database.")
-          if not url.host or url.host in {"localhost", "127.0.0.1", "::1"}:
-              raise SystemExit("DATABASE_URL must use a managed external PostgreSQL hostname.")
-          if url.drivername not in {
-              "postgres",
-              "postgresql",
-              "postgresql+asyncpg",
-              "postgresql+psycopg",
-          }:
+          if url.username != os.environ["EXPECTED_DATABASE_ROLE"]:
+              raise SystemExit("DATABASE_URL must use the dedicated staging database-owner role.")
+          if not url.host or not url.host.endswith(os.environ["EXPECTED_NEON_HOST_SUFFIX"]):
+              raise SystemExit("DATABASE_URL does not identify the isolated Frankfurt Neon project.")
+          if url.drivername not in {"postgres", "postgresql", "postgresql+psycopg"}:
               raise SystemExit("DATABASE_URL must use a supported PostgreSQL connection URL.")
+          if url.password is None:
+              raise SystemExit("DATABASE_URL must include its staging-only database credential.")
 
-          print("Database target preflight passed; credentials were not displayed.")
+          print("Staging database target preflight passed; credentials were not displayed.")
           PY
 
       - name: Apply migrations
