@@ -28,7 +28,7 @@ async function readBody(request) {
 
 const backend = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", `http://${HOST}:${BACKEND_PORT}`);
-  const path = url.pathname.replace(/^\\/+|\\/+$/g, "");
+  const path = url.pathname.split("/").filter(Boolean).join("/");
   const method = request.method ?? "GET";
   const authorization = request.headers.authorization ?? "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
