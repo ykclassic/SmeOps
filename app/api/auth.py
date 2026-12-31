@@ -118,7 +118,6 @@ async def workspaces(
     ]
 
 
-
 @router.post("/workspaces", response_model=WorkspaceResponse, status_code=status.HTTP_201_CREATED)
 async def create_workspace(
     payload: WorkspaceCreateRequest,
@@ -163,6 +162,7 @@ async def create_workspace(
         role=membership.role,
     )
 
+
 @router.post("/select-workspace", response_model=TokenResponse)
 async def select_workspace(
     payload: WorkspaceSelectRequest,
@@ -204,10 +204,15 @@ async def select_workspace(
 
 
 @router.get("/me", response_model=CurrentUserResponse)
-async def me(user: CurrentUser) -> CurrentUserResponse:
+async def me(session: DbSession, user: CurrentUser) -> CurrentUserResponse:
+    tenant = await session.scalar(select(Tenant).where(Tenant.id == user.tenant_id))
+    if tenant is None:
+        raise HTTPException(status_code=401, detail="Workspace access is unavailable")
     return CurrentUserResponse(
         id=str(user.id),
         tenant_id=str(user.tenant_id),
+        business_id=tenant.business_id,
+        business_name=tenant.name,
         email=user.email,
         role=user.role,
     )
