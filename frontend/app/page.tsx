@@ -129,6 +129,7 @@ function shortDate(value: string): string {
 export default function HomePage() {
   const [user, setUser] = useState<User | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceSelectionOpen, setWorkspaceSelectionOpen] = useState(false);
   const [workspaceName, setWorkspaceName] = useState("");
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [authForm, setAuthForm] = useState({
@@ -509,7 +510,10 @@ export default function HomePage() {
           setLifecycleOnly(true);
         } else {
           const available = await api<Workspace[]>("auth/workspaces").catch(() => []);
-          if (mounted) setWorkspaces(available);
+          if (mounted) {
+            setWorkspaces(available);
+            setWorkspaceSelectionOpen(true);
+          }
         }
       } finally {
         if (mounted) setLoading(false);
@@ -566,6 +570,7 @@ export default function HomePage() {
       });
       const available = await api<Workspace[]>("auth/workspaces");
       setWorkspaces(available);
+      setWorkspaceSelectionOpen(true);
       setUser(null);
       setNotice(authMode === "register" ? "Account created. Select your new business workspace." : "Signed in. Select a business workspace.");
     } catch (reason) {
@@ -595,6 +600,7 @@ export default function HomePage() {
       setLifecycleStatus(lifecycle?.status ?? "active");
       setUser(identity);
       setWorkspaces([]);
+      setWorkspaceSelectionOpen(false);
       setTab("overview");
       setNotice(`Switched to ${workspace.business_name}.`);
     } catch (reason) {
@@ -616,6 +622,7 @@ export default function HomePage() {
     setError("");
     try {
       setWorkspaces(await api<Workspace[]>("auth/workspaces"));
+      setWorkspaceSelectionOpen(true);
       setUser(null);
       setServices([]);
       setAppointments([]);
@@ -773,6 +780,7 @@ export default function HomePage() {
     setReactivationForm({ confirmation: "", password: "" });
     setUser(null);
     setWorkspaces([]);
+    setWorkspaceSelectionOpen(false);
     setWorkspaceName("");
     setServices([]);
     setAppointments([]);
@@ -924,7 +932,7 @@ export default function HomePage() {
     );
   }
 
-  if (!user && workspaces.length > 0 && !lifecycleOnly) {
+  if (!user && workspaceSelectionOpen && !lifecycleOnly) {
     return (
       <main className="auth-shell">
         <section className="auth-aside">
