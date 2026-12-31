@@ -1,8 +1,6 @@
-from uuid import uuid4
-
 import app.models as models
-from app.schemas.auth import LoginRequest, RegisterRequest
 from app.models.tenant import Tenant
+from app.schemas.auth import LoginRequest, RegisterRequest
 
 
 def test_account_model_is_registered_for_global_identity() -> None:
