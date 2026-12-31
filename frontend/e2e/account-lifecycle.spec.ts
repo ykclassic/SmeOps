@@ -10,6 +10,10 @@ test("deactivated owner is limited to the reactivation flow", async ({ page }) =
     const path = new URL(request.url()).pathname.replace(/^\/api\//, "");
     if (path === "auth/login" && request.method() === "POST") return route.fulfill({ status: 200, json: { authenticated: true } });
     if (path === "auth/logout" && request.method() === "POST") return route.fulfill({ status: 200, json: { authenticated: false } });
+    if (path === "auth/workspaces" && request.method() === "GET") {
+      return route.fulfill({ status: 200, json: [{ tenant_id: "tenant-1", business_id: "SME-1234567890", business_name: "Test Business", status: "deactivated", role: "owner" }] });
+    }
+    if (path === "auth/select-workspace" && request.method() === "POST") return route.fulfill({ status: 200, json: { authenticated: true } });
     if (path === "auth/me") {
       return reactivated
         ? route.fulfill({ status: 200, json: { id: "owner-1", tenant_id: "tenant-1", email: "owner@example.com", role: "owner" } })
@@ -37,10 +41,11 @@ test("deactivated owner is limited to the reactivation flow", async ({ page }) =
   await expect(page.getByRole("button", { name: "Appointments" })).toHaveCount(0);
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in to your workspace" })).toBeVisible();
-  await page.getByLabel("Business ID").fill("tenant-one");
   await page.getByLabel("Email address").fill("owner@example.com");
   await page.getByLabel("Password").fill("Correct-Horse-Battery-42");
   await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Choose a business" })).toBeVisible();
+  await page.getByRole("button").filter({ hasText: "SME-1234567890" }).click();
   await expect(page.getByRole("heading", { name: "Your account is deactivated" })).toBeVisible();
   await page.getByLabel("Type REACTIVATE to confirm").fill("REACTIVATE");
   await page.getByLabel("Current account password").fill("Correct-Horse-Battery-42");
