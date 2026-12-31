@@ -7,7 +7,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKey
 
-
 _BUSINESS_ID_ALPHABET = string.ascii_uppercase + string.digits
 
 
