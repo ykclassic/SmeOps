@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-31  
 **Repository:** `ykclassic/SmeOps`  
-**Design status:** Proposed; awaiting owner approval  
+**Design status:** Approved by product owner on 2026-12-31  
 **Scope:** Global authentication, business memberships, workspace selection, Business ID generation, and safe migration of existing accounts.
 
 ## 1. Intent
