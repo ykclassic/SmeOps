@@ -92,7 +92,9 @@ def test_telegram_booking_journey_and_cross_channel_conflict(
             )
             assert registration.status_code == 201
             account_token = registration.json()["access_token"]
-            workspaces = client.get("/auth/workspaces", headers={"Authorization": f"Bearer {account_token}"})
+            workspaces = client.get(
+                "/auth/workspaces", headers={"Authorization": f"Bearer {account_token}"}
+            )
             assert workspaces.status_code == 200 and len(workspaces.json()) == 1
             selected = client.post(
                 "/auth/select-workspace",
