@@ -26,7 +26,6 @@ def test_conversation_inbox_is_authenticated_and_tenant_scoped(monkeypatch):
                 "/auth/register",
                 json={
                     "business_name": "Inbox Salon A",
-                    "tenant_slug": f"inbox-a-{uuid4().hex[:10]}",
                     "email": f"inbox-a-{uuid4().hex[:10]}@example.com",
                     "password": "Correct-Horse-Battery-42",
                     "business_timezone": "Africa/Lagos",
@@ -36,7 +35,6 @@ def test_conversation_inbox_is_authenticated_and_tenant_scoped(monkeypatch):
                 "/auth/register",
                 json={
                     "business_name": "Inbox Salon B",
-                    "tenant_slug": f"inbox-b-{uuid4().hex[:10]}",
                     "email": f"inbox-b-{uuid4().hex[:10]}@example.com",
                     "password": "Correct-Horse-Battery-42",
                     "business_timezone": "Africa/Lagos",
@@ -45,20 +43,18 @@ def test_conversation_inbox_is_authenticated_and_tenant_scoped(monkeypatch):
             assert registration_a.status_code == 201
             assert registration_b.status_code == 201
 
-            token_a = registration_a.json()["access_token"]
-            token_b = registration_b.json()["access_token"]
-            tenant_a_id = UUID(
-                client.get(
-                    "/auth/me",
-                    headers={"Authorization": f"Bearer {token_a}"},
-                ).json()["tenant_id"]
-            )
-            tenant_b_id = UUID(
-                client.get(
-                    "/auth/me",
-                    headers={"Authorization": f"Bearer {token_b}"},
-                ).json()["tenant_id"]
-            )
+            account_token_a = registration_a.json()["access_token"]
+            account_token_b = registration_b.json()["access_token"]
+            workspace_a = client.get("/auth/workspaces", headers={"Authorization": f"Bearer {account_token_a}"})
+            workspace_b = client.get("/auth/workspaces", headers={"Authorization": f"Bearer {account_token_b}"})
+            assert workspace_a.status_code == 200 and workspace_b.status_code == 200
+            selected_a = client.post("/auth/select-workspace", headers={"Authorization": f"Bearer {account_token_a}"}, json={"tenant_id": workspace_a.json()[0]["tenant_id"]})
+            selected_b = client.post("/auth/select-workspace", headers={"Authorization": f"Bearer {account_token_b}"}, json={"tenant_id": workspace_b.json()[0]["tenant_id"]})
+            assert selected_a.status_code == 200 and selected_b.status_code == 200
+            token_a = selected_a.json()["access_token"]
+            token_b = selected_b.json()["access_token"]
+            tenant_a_id = UUID(workspace_a.json()[0]["tenant_id"])
+            tenant_b_id = UUID(workspace_b.json()[0]["tenant_id"])
 
             async def create_inbox_records():
                 async with AsyncSessionFactory() as session:
