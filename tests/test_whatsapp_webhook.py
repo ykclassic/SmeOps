@@ -42,16 +42,19 @@ def test_whatsapp_webhook_is_verified_encrypted_and_idempotent(monkeypatch) -> N
                 "/auth/register",
                 json={
                     "business_name": "WhatsApp Test Business",
-                    "tenant_slug": slug,
                     "email": f"{slug}@example.com",
                     "password": "Correct-Horse-Battery-42",
                     "business_timezone": "Africa/Lagos",
                 },
             )
             assert registration.status_code == 201
+            account_token = registration.json()["access_token"]
+            workspace_list = client.get("/auth/workspaces", headers={"Authorization": f"Bearer {account_token}"})
+            selected = client.post("/auth/select-workspace", headers={"Authorization": f"Bearer {account_token}"}, json={"tenant_id": workspace_list.json()[0]["tenant_id"]})
+            assert selected.status_code == 200
             identity = client.get(
                 "/auth/me",
-                headers={"Authorization": f"Bearer {registration.json()['access_token']}"},
+                headers={"Authorization": f"Bearer {selected.json()['access_token']}"},
             )
             tenant_id = UUID(identity.json()["tenant_id"])
 
