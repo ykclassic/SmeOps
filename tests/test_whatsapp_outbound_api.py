@@ -32,14 +32,17 @@ def test_authenticated_owner_can_queue_tenant_scoped_whatsapp_message(monkeypatc
                 "/auth/register",
                 json={
                     "business_name": "Send Test Salon",
-                    "tenant_slug": slug,
                     "email": f"{slug}@example.com",
                     "password": "Correct-Horse-Battery-42",
                     "business_timezone": "Africa/Lagos",
                 },
             )
             assert registration.status_code == 201
-            token = registration.json()["access_token"]
+            account_token = registration.json()["access_token"]
+            workspace_list = client.get("/auth/workspaces", headers={"Authorization": f"Bearer {account_token}"})
+            selected = client.post("/auth/select-workspace", headers={"Authorization": f"Bearer {account_token}"}, json={"tenant_id": workspace_list.json()[0]["tenant_id"]})
+            assert selected.status_code == 200
+            token = selected.json()["access_token"]
             auth = {"Authorization": f"Bearer {token}"}
             identity = client.get("/auth/me", headers=auth)
             tenant_id = UUID(identity.json()["tenant_id"])
