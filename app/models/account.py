@@ -1,6 +1,6 @@
 from typing import Literal
 
-from sqlalchemy import CheckConstraint, Index, String, text, func
+from sqlalchemy import CheckConstraint, Index, String, func, text
 from sqlalchemy.orm import Mapped, relationship, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKey
