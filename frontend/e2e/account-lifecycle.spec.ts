@@ -81,7 +81,7 @@ test("deactivation remains backend-gated and does not log out an active owner on
   await page.getByLabel("Type DEACTIVATE to confirm").fill("DEACTIVATE");
   await page.getByLabel("Current account password").fill("Correct-Horse-Battery-42");
   await page.getByRole("button", { name: "Deactivate business account" }).click();
-  await expect(page.getByRole("alert")).toContainText("Account deactivation is currently unavailable");
+  await expect(page.getByRole("alert").filter({ hasText: "Account deactivation is currently unavailable" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Appointments" })).toBeVisible();
   expect(deactivationCalls).toBe(1);
 });
