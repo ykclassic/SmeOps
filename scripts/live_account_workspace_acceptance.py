@@ -10,8 +10,8 @@ import httpx
 BASE_URL = "https://smeops-global-accounts-staging.onrender.com"
 PASSWORD = "E2E-Only-Strong-Password-2027!"
 RUN_TAG = f"e2e-{os.getenv('GITHUB_RUN_ID', 'manual')}-{uuid.uuid4().hex[:12]}"
-EMAIL_ONE = f"smeops-{RUN_TAG}-one@example.invalid"
-EMAIL_TWO = f"smeops-{RUN_TAG}-two@example.invalid"
+EMAIL_ONE = f"smeops-{RUN_TAG}-one@example.com"
+EMAIL_TWO = f"smeops-{RUN_TAG}-two@example.com"
 
 
 def call(
@@ -24,10 +24,35 @@ def call(
     expected: int = 200,
 ) -> Any:
     headers = {"Authorization": f"Bearer {token}"} if token else None
-    response = client.request(method, path, headers=headers, json=payload)
-    if response.status_code != expected:
+    try:
+        response = client.request(method, path, headers=headers, json=payload)
+    except httpx.HTTPError as exc:
         raise AssertionError(
-            f"{method} {path}: expected {expected}, received {response.status_code}"
+            f"{method} {path}: transport failure ({type(exc).__name__})"
+        ) from exc
+
+    if response.status_code != expected:
+        # Include validation locations/messages, but never echo submitted values,
+        # authorization headers, tokens, or response bodies wholesale.
+        detail = "response detail unavailable"
+        try:
+            body = response.json()
+            raw_detail = body.get("detail") if isinstance(body, dict) else None
+            if isinstance(raw_detail, list):
+                safe_items = []
+                for item in raw_detail[:8]:
+                    if isinstance(item, dict):
+                        location = ".".join(str(part) for part in item.get("loc", []))
+                        message = str(item.get("msg", "validation error"))[:120]
+                        safe_items.append(f"{location}: {message}")
+                detail = "; ".join(safe_items) or "validation failed"
+            elif isinstance(raw_detail, str):
+                detail = raw_detail[:160]
+        except ValueError:
+            pass
+        raise AssertionError(
+            f"{method} {path}: expected HTTP {expected}, received "
+            f"{response.status_code}; {detail}"
         )
     return response.json() if response.content else None
 
@@ -126,8 +151,14 @@ def main() -> int:
             payload={"tenant_id": second["tenant_id"]},
         )
         assert switched["scope"] == "workspace"
-        assert call(client, "GET", "/auth/me", token=switched["access_token"])["tenant_id"] == second["tenant_id"]
-        assert call(client, "GET", "/auth/me", token=first_workspace_token)["tenant_id"] == first["tenant_id"]
+        switched_identity = call(
+            client, "GET", "/auth/me", token=switched["access_token"]
+        )
+        assert switched_identity["tenant_id"] == second["tenant_id"]
+        first_identity_again = call(
+            client, "GET", "/auth/me", token=first_workspace_token
+        )
+        assert first_identity_again["tenant_id"] == first["tenant_id"]
 
         login = call(
             client,
@@ -136,7 +167,9 @@ def main() -> int:
             payload={"email": EMAIL_ONE, "password": PASSWORD},
         )
         assert login["scope"] == "account"
-        assert len(call(client, "GET", "/auth/workspaces", token=login["access_token"])) == 2
+        assert len(
+            call(client, "GET", "/auth/workspaces", token=login["access_token"])
+        ) == 2
         call(
             client,
             "POST",
